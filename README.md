@@ -1,5 +1,13 @@
 # OCI retry automation
 
+## katbose-vm
+
+The personal VM workflow uses `VM.Standard.A1.Flex` in Hyderabad AD-1 with 2 OCPUs, 12 GB RAM, Ubuntu 24.04 Arm and a 180 GB boot volume. It uses the dedicated `katbose-vm` compartment and the `katbose-subnet` subnet in `katbose-vcn`. OCI creates the primary interface `katbose-vnic` at launch.
+
+The workflow checks for an existing instance before attempting a launch. GitHub schedules it at minutes 00, 15, 30 and 45. The schedule and manual launches require `KATBOSE_VM_RETRY_ENABLED=true`. The manual **check** mode validates the subnet, image and current instance without launching. Store the scoped OCI configuration and signing key in `KATBOSE_VM_CONFIG` and `KATBOSE_VM_KEY`. GitHub disables this workflow after OCI confirms the instance is running. Confirm the VM is reachable via the approved SSH path and verify the first-boot security settings before installing applications.
+
+## WACRM
+
 This repository schedules retries for `rgss-wacrm-stack` in Oracle Resource Manager. It verifies that a Terraform plan creates exactly one `rgss-wacrm` instance with `VM.Standard.A1.Flex`, 2 OCPUs, 12 GB of RAM, and a 150 GB boot volume in Mumbai AD-1. It submits the Apply against that specific plan. Terraform owns the state throughout.
 
 The WACRM A1 retry workflow uses the tutorial’s native `*/15 * * * *` schedule at minutes 00, 15, 30 and 45 of each hour. Each run has a 25-minute retry window, with 60 seconds between checks and a 180-second pause after an Oracle HTTP 429. Runs queue behind one another. The workflow checks Oracle's job history before submitting a job and waits for active jobs to finish. If a Plan or Apply outlasts the window, the next run resumes from Oracle's job history. A blocking error fails the current run. The next scheduled run checks the stack again. When Oracle verifies the VM is `RUNNING`, Gmail sends its OCID and any public IP assigned to its primary VNIC. The workflow disables itself after Gmail accepts the message. If Gmail fails, the next scheduled run retries the alert. GitHub can delay scheduled runs and disables schedules in public repositories after 60 days without repository activity. [GitHub scheduling rules](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule)

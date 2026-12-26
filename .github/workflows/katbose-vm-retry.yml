@@ -1,0 +1,43 @@
+name: katbose-vm retry
+
+on:
+  schedule:
+    - cron: '*/15 * * * *'
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: Check configuration or attempt to launch
+        type: choice
+        options: [check, launch]
+        default: check
+
+permissions:
+  contents: read
+  actions: write
+
+concurrency:
+  group: katbose-vm-provision
+  cancel-in-progress: false
+
+jobs:
+  retry:
+    if: github.ref == 'refs/heads/main' && (vars.KATBOSE_VM_RETRY_ENABLED == 'true' || (github.event_name == 'workflow_dispatch' && inputs.mode == 'check'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r requirements.txt
+      - id: oracle
+        run: python katbose_vm_retry.py
+        env:
+          KATBOSE_VM_CONFIG: ${{ secrets.KATBOSE_VM_CONFIG }}
+          KATBOSE_VM_KEY: ${{ secrets.KATBOSE_VM_KEY }}
+          KATBOSE_VM_MODE: ${{ github.event_name == 'schedule' && 'launch' || inputs.mode }}
+      - name: Stop retrying after Oracle confirms the VM is running
+        if: steps.oracle.outputs.running == 'true'
+        run: gh workflow disable katbose-vm-retry.yml --repo "$GITHUB_REPOSITORY"
+        env:
+          GH_TOKEN: ${{ github.token }}
