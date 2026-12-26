@@ -64,7 +64,7 @@ Resources:
 
 
           WORKFLOW_URL = (
-              "https://api.github.com/repos/katbose/wacrm-oci-retry"
+              "https://api.github.com/repos/katbose/oci-retry-automation"
               "/actions/workflows/oci-sniper.yml"
           )
           TOKEN_PATH = "/wacrm/backup/github-actions-token"

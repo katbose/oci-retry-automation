@@ -1,4 +1,4 @@
-# WACRM Oracle Cloud retry
+# OCI retry automation
 
 This repository schedules retries for `rgss-wacrm-stack` in Oracle Resource Manager. It verifies that a Terraform plan creates exactly one `rgss-wacrm` instance with `VM.Standard.A1.Flex`, 2 OCPUs, 12 GB of RAM, and a 150 GB boot volume in Mumbai AD-1. It submits the Apply against that specific plan. Terraform owns the state throughout.
 
@@ -6,7 +6,7 @@ The WACRM A1 retry workflow uses the tutorial’s native `*/15 * * * *` schedule
 
 ## Run and monitor
 
-Open **Actions → WACRM A1 retry → Run workflow** to start a provisioning window immediately. GitHub also starts this workflow on its quarter-hour schedule. Use **Disable workflow** or **Enable workflow** on that same page to pause or resume the timer. [Scheduled run history](https://github.com/katbose/wacrm-oci-retry/actions/workflows/oci-sniper.yml?query=event%3Aschedule)
+When provisioning is needed, open **Actions → WACRM A1 retry** and use **Enable workflow** to resume the timer. **Run workflow** starts a provisioning window immediately. Use **Disable workflow** to pause it. [Scheduled run history](https://github.com/katbose/oci-retry-automation/actions/workflows/oci-sniper.yml?query=event%3Aschedule)
 
 For diagnostics, open **Actions → Retry WACRM on Oracle Cloud → Run workflow**. Choose `check` for a read-only stack check or `email-check` to verify Gmail authentication.
 
@@ -22,7 +22,7 @@ The workflow reads `WACRM_OCI_KEY`, `WACRM_OCI_USER`, `WACRM_OCI_TENANCY`, and `
 
 ## Gmail alert
 
-Create a Google app password on an eligible account with 2-Step Verification. Add the Gmail address as `WACRM_SMTP_USER` and the app password as `WACRM_SMTP_PASSWORD` in this repository's Actions secrets. The alert goes to that same Gmail address. Run the workflow in `email-check` mode to verify Gmail authentication without sending email or contacting Oracle. [Google app passwords](https://support.google.com/accounts/answer/185833) · [Repository Actions secrets](https://github.com/katbose/wacrm-oci-retry/settings/secrets/actions)
+Create a Google app password on an eligible account with 2-Step Verification. Add the Gmail address as `WACRM_SMTP_USER` and the app password as `WACRM_SMTP_PASSWORD` in this repository's Actions secrets. The alert goes to that same Gmail address. Run the workflow in `email-check` mode to verify Gmail authentication without sending email or contacting Oracle. [Google app passwords](https://support.google.com/accounts/answer/185833) · [Repository Actions secrets](https://github.com/katbose/oci-retry-automation/settings/secrets/actions)
 
 The workflow uses a standard `ubuntu-latest` runner with a 35-minute job timeout and caches Python package downloads between provisioning runs. Standard GitHub-hosted runners are free for public repositories. [GitHub Actions billing](https://docs.github.com/en/actions/concepts/billing-and-usage)
 
