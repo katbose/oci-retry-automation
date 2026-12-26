@@ -1,0 +1,50 @@
+name: OCI VM provisioning
+
+on:
+  workflow_call:
+    inputs:
+      target:
+        type: string
+        required: true
+      mode:
+        type: string
+        required: true
+    secrets:
+      config:
+        required: true
+      signing_key:
+        required: true
+
+permissions:
+  contents: read
+  actions: write
+
+jobs:
+  provision:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: requirements.txt
+      - run: python -m pip install -r requirements.txt
+      - id: oracle
+        run: python oci_vm_retry.py
+        env:
+          OCI_VM_NAME: ${{ inputs.target }}
+          OCI_VM_CONFIG: ${{ secrets.config }}
+          OCI_VM_KEY: ${{ secrets.signing_key }}
+          OCI_VM_MODE: ${{ inputs.mode }}
+      - name: Stop the requesting workflow after Oracle confirms the VM is running
+        if: steps.oracle.outputs.running == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TARGET: ${{ inputs.target }}
+        run: |
+          test "${GITHUB_WORKFLOW_REF%@*}" = "$GITHUB_REPOSITORY/.github/workflows/$TARGET-retry.yml"
+          gh workflow disable "$TARGET-retry.yml" --repo "$GITHUB_REPOSITORY"

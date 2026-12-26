@@ -6,7 +6,17 @@ The personal VM workflow uses `VM.Standard.A1.Flex` in Hyderabad AD-1 with 2 OCP
 
 The workflow checks for an existing instance before attempting a launch. GitHub schedules it at minutes 00, 15, 30 and 45. The schedule and manual launches require `KATBOSE_VM_RETRY_ENABLED=true`. The manual **check** mode validates the subnet, image and current instance without launching. Store the scoped OCI configuration and signing key in `KATBOSE_VM_CONFIG` and `KATBOSE_VM_KEY`. GitHub disables this workflow after OCI confirms the instance is running. Confirm the VM is reachable via the approved SSH path and verify the first-boot security settings before installing applications.
 
+The [AWS backup timer](backup-scheduler/katbose-vm.yml) checks the same quarter-hour slots in Asia/Kolkata. It uses the existing repository-scoped GitHub Actions token in Mumbai Parameter Store and explicitly dispatches `mode=launch` when the workflow is active and the slot is uncovered. A backup run appears as `workflow_dispatch`. The function logs the run URL under `/aws/lambda/katbose-vm-backup-trigger`. Disabling the GitHub workflow stops dispatches. The AWS schedule is managed separately by the `katbose-vm-github-schedule-backup` stack.
+
+## Adding a separate OCI account
+
+For each eligible account, add one `targets/<name>-vm.json` based on the Hyderabad example. Set its own home region, availability domain, subnet, VNIC, boot size and SHA-256 of the tenancy OCID. The shared runner checks the tenancy before calling OCI. It supports the 2 OCPU, 12 GB A1 profile on Ubuntu 24.04 Arm.
+
+Copy `.github/workflows/katbose-vm-retry.yml` to `<name>-vm-retry.yml` and replace the target, display name, concurrency group, enable flag and both secret references. Use a dedicated OCI identity and a fresh pair of secrets. The config JSON requires `tenancy`, `user`, `fingerprint`, `compartment`, `subnet`, `image` and `ssh_public_key`. Store only the OCI signing key in the second secret. Keep the private SSH key on the operator's PC. Run **check** on main before enabling the account's launch flag. A separate AWS fallback requires separate resource names, an explicit workflow path and an approved repository token.
+
 ## WACRM
+
+The WACRM server is running. Both WACRM workflows and the AWS WACRM timer are disabled. The following instructions describe the original setup.
 
 This repository schedules retries for `rgss-wacrm-stack` in Oracle Resource Manager. It verifies that a Terraform plan creates exactly one `rgss-wacrm` instance with `VM.Standard.A1.Flex`, 2 OCPUs, 12 GB of RAM, and a 150 GB boot volume in Mumbai AD-1. It submits the Apply against that specific plan. Terraform owns the state throughout.
 

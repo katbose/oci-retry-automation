@@ -1,0 +1,8 @@
+{
+  "tenancy_sha256": "a361f5fac0985e29b6063e76bb3c436069fc13762b0854a2201e01e5b8529fa6",
+  "region": "ap-hyderabad-1",
+  "availability_domain": "ilTs:AP-HYDERABAD-1-AD-1",
+  "subnet_name": "katbose-subnet",
+  "vnic_name": "katbose-vnic",
+  "boot_gb": 180
+}
