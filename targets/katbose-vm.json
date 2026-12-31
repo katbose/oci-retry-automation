@@ -4,5 +4,6 @@
   "availability_domain": "ilTs:AP-HYDERABAD-1-AD-1",
   "subnet_name": "katbose-subnet",
   "vnic_name": "katbose-vnic",
-  "boot_gb": 180
+  "boot_gb": 180,
+  "retry_window_minutes": 25
 }

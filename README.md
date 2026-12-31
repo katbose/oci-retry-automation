@@ -6,6 +6,8 @@ The personal VM workflow uses `VM.Standard.A1.Flex` in Hyderabad AD-1 with 2 OCP
 
 The workflow checks for an existing instance before attempting a launch. GitHub schedules it at minutes 00, 15, 30 and 45. The schedule and manual launches require `KATBOSE_VM_RETRY_ENABLED=true`. The manual **check** mode validates the subnet, image and current instance without launching. Store the scoped OCI configuration and signing key in `KATBOSE_VM_CONFIG` and `KATBOSE_VM_KEY`. GitHub disables this workflow after OCI confirms the instance is running. Confirm the VM is reachable via the approved SSH path and verify the first-boot security settings before installing applications.
 
+Each launch run checks for an existing VM before every attempt. For a capacity shortage it aims for one attempt per minute for up to 25 minutes. HTTP 429 pauses retries for three minutes. An accepted launch ends the launch loop and the runner checks the instance state. The workflow allows only one active run per VM. The next quarter-hour check can fall inside a running window.
+
 The [AWS backup timer](backup-scheduler/katbose-vm.yml) checks the same quarter-hour slots in Asia/Kolkata. It uses the existing repository-scoped GitHub Actions token in Mumbai Parameter Store and explicitly dispatches `mode=launch` when the workflow is active and the slot is uncovered. A backup run appears as `workflow_dispatch`. The function logs the run URL under `/aws/lambda/katbose-vm-backup-trigger`. Disabling the GitHub workflow stops dispatches. The AWS schedule is managed separately by the `katbose-vm-github-schedule-backup` stack.
 
 ## Adding a separate OCI account

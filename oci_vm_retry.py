@@ -12,6 +12,8 @@ import uuid
 import oci
 
 SHAPE = "VM.Standard.A1.Flex"
+RETRY_SECONDS = 60
+THROTTLE_SECONDS = 180
 HARDENING = """#cloud-config
 disable_root: true
 ssh_pwauth: false
@@ -37,7 +39,65 @@ def read_target(name, settings):
         raise ValueError("Unexpected tenancy")
     if not 50 <= target["boot_gb"] <= 200:
         raise ValueError("Invalid boot volume")
+    if target.get("retry_window_minutes", 0) not in (0, 25):
+        raise ValueError("Invalid retry window")
     return target
+
+
+def find_instance(compute, compartment, name):
+    current = oci.pagination.list_call_get_all_results(
+        compute.list_instances, compartment, display_name=name,
+        retry_strategy=oci.retry.NoneRetryStrategy(),
+    ).data
+    live = [item for item in current if item.lifecycle_state != "TERMINATED"]
+    if len(live) > 1:
+        raise ValueError("Multiple matching instances. Review in OCI.")
+    return live[0] if live else None
+
+
+def launch_window(compute, details, minutes):
+    """Recheck inventory before each launch. Only retry explicit capacity or throttle errors."""
+    deadline = time.monotonic() + minutes * 60
+    attempt = 0
+    while True:
+        started = time.monotonic()
+        if attempt and started >= deadline:
+            break
+        attempt += 1
+        launching = False
+        try:
+            instance = find_instance(compute, details.compartment_id, details.display_name)
+            if instance:
+                return instance
+            if minutes and time.monotonic() >= deadline:
+                break
+            launching = True
+            print(f"Launch attempt {attempt} for {details.display_name}.", flush=True)
+            instance = compute.launch_instance(
+                details, opc_retry_token=str(uuid.uuid4()),
+                retry_strategy=oci.retry.NoneRetryStrategy(),
+            ).data
+            print("Oracle accepted the launch.", flush=True)
+            return instance
+        except oci.exceptions.ServiceError as error:
+            message = (error.message or "").lower()
+            if error.status == 429:
+                delay = THROTTLE_SECONDS
+                reason = "rate limit"
+            elif launching and ("out of host capacity" in message or "out of capacity" in message):
+                delay = RETRY_SECONDS
+                reason = "insufficient host capacity"
+            else:
+                raise
+            print(f"Oracle deferred the attempt ({error.status}, {reason}).", flush=True)
+        # Measure from the start of the attempt so API latency does not accumulate.
+        now = time.monotonic()
+        next_try = now + delay if delay == THROTTLE_SECONDS else started + delay
+        if next_try >= deadline or now >= deadline:
+            break
+        time.sleep(max(0, next_try - now))
+    print("Retry window ended. The next scheduled run will recheck Oracle.", flush=True)
+    return None
 
 
 def main():
@@ -65,17 +125,11 @@ def main():
             or image.operating_system_version != "24.04"
             or "aarch64" not in image.display_name.lower()):
         raise ValueError("Expected the pinned Ubuntu 24.04 Arm image")
-    current = oci.pagination.list_call_get_all_results(
-        compute.list_instances, compartment, display_name=name
-    ).data
-    live = [item for item in current if item.lifecycle_state != "TERMINATED"]
-    if len(live) > 1:
-        raise ValueError("Multiple matching instances. Review in OCI.")
-    if live:
-        instance = live[0]
-    elif mode == "check":
-        print("OCI verified the target subnet, image and empty instance inventory.")
-        return
+    if mode == "check":
+        instance = find_instance(compute, compartment, name)
+        if instance is None:
+            print("OCI verified the target subnet, image and empty instance inventory.")
+            return
     else:
         models = oci.core.models
         details = models.LaunchInstanceDetails(
@@ -98,19 +152,9 @@ def main():
             instance_options=models.InstanceOptions(are_legacy_imds_endpoints_disabled=True),
             freeform_tags={"workload": name},
         )
-        try:
-            instance = compute.launch_instance(
-                details, opc_retry_token=str(uuid.uuid4()),
-                retry_strategy=oci.retry.NoneRetryStrategy()
-            ).data
-        except oci.exceptions.ServiceError as error:
-            message = error.message.lower()
-            if "out of host capacity" in message or "out of capacity" in message or error.status == 429:
-                reason = "rate limit" if error.status == 429 else "insufficient host capacity"
-                print(f"Oracle deferred the launch ({error.status}, {reason}). Next scheduled run will retry.")
-                return
-            raise
-        print("Oracle accepted the launch.")
+        instance = launch_window(compute, details, target.get("retry_window_minutes", 0))
+        if instance is None:
+            return
     if (instance.shape != SHAPE or instance.availability_domain != target["availability_domain"]
             or instance.shape_config.ocpus != 2 or instance.shape_config.memory_in_gbs != 12):
         raise ValueError("Existing instance does not match the requested configuration")
