@@ -12,7 +12,7 @@ import uuid
 import oci
 
 SHAPE = "VM.Standard.A1.Flex"
-RETRY_SECONDS = 60
+DEFAULT_RETRY_SECONDS = 60
 THROTTLE_SECONDS = 180
 HARDENING = """#cloud-config
 disable_root: true
@@ -41,6 +41,9 @@ def read_target(name, settings):
         raise ValueError("Invalid boot volume")
     if target.get("retry_window_minutes", 0) not in (0, 25):
         raise ValueError("Invalid retry window")
+    interval = target.get("retry_interval_seconds", DEFAULT_RETRY_SECONDS)
+    if type(interval) is not int or not 60 <= interval <= 900:
+        raise ValueError("Invalid retry interval")
     return target
 
 
@@ -55,7 +58,7 @@ def find_instance(compute, compartment, name):
     return live[0] if live else None
 
 
-def launch_window(compute, details, minutes):
+def launch_window(compute, details, minutes, interval):
     """Recheck inventory before each launch. Only retry explicit capacity or throttle errors."""
     deadline = time.monotonic() + minutes * 60
     attempt = 0
@@ -82,17 +85,15 @@ def launch_window(compute, details, minutes):
         except oci.exceptions.ServiceError as error:
             message = (error.message or "").lower()
             if error.status == 429:
-                delay = THROTTLE_SECONDS
+                next_try = time.monotonic() + max(THROTTLE_SECONDS, interval)
                 reason = "rate limit"
             elif launching and ("out of host capacity" in message or "out of capacity" in message):
-                delay = RETRY_SECONDS
+                next_try = started + interval
                 reason = "insufficient host capacity"
             else:
                 raise
             print(f"Oracle deferred the attempt ({error.status}, {reason}).", flush=True)
-        # Measure from the start of the attempt so API latency does not accumulate.
         now = time.monotonic()
-        next_try = now + delay if delay == THROTTLE_SECONDS else started + delay
         if next_try >= deadline or now >= deadline:
             break
         time.sleep(max(0, next_try - now))
@@ -152,7 +153,10 @@ def main():
             instance_options=models.InstanceOptions(are_legacy_imds_endpoints_disabled=True),
             freeform_tags={"workload": name},
         )
-        instance = launch_window(compute, details, target.get("retry_window_minutes", 0))
+        instance = launch_window(
+            compute, details, target.get("retry_window_minutes", 0),
+            target.get("retry_interval_seconds", DEFAULT_RETRY_SECONDS),
+        )
         if instance is None:
             return
     if (instance.shape != SHAPE or instance.availability_domain != target["availability_domain"]
